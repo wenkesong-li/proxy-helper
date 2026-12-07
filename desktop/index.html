@@ -1,8 +1,1229 @@
-<!doctype html><html lang="zh"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>
-*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#203342;font:15px 'Segoe UI','Microsoft YaHei',sans-serif}main{max-width:960px;margin:36px auto;padding:0 28px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:30px;margin:0}p{color:#697d8e;line-height:1.6}.badge{background:#dcefeb;color:#187668;border-radius:20px;padding:8px 14px}.card{background:white;border:1px solid #e0e7ed;border-radius:18px;padding:26px;margin-top:20px;box-shadow:0 8px 28px #20334206}input{width:100%;padding:15px;border:1px solid #cbd7df;border-radius:10px;font:18px Consolas;margin:12px 0 18px}button{border:1px solid #cddbe3;border-radius:10px;padding:12px 18px;background:#fff;color:#244655;cursor:pointer;margin:0 8px 8px 0;font:inherit}button:hover{background:#e7f2f4;color:#164c58}button.primary{background:#087e8b;color:#fff;border-color:#087e8b}button.primary:hover{background:#066370;color:white}button:disabled{opacity:.45;cursor:wait}.danger{color:#aa4050}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:12px 8px;border-bottom:1px solid #eef2f5;word-break:break-all}th{color:#7c8d9a;font-weight:500}.notice{padding:15px;border-radius:10px;background:#edf4f8;line-height:1.6}#progress{height:4px;overflow:hidden;background:#d8e9ed;display:none;margin-top:14px}#progress:after{content:'';display:block;width:35%;height:4px;background:#087e8b;animation:move 1s infinite linear}@keyframes move{from{transform:translateX(-100%)}to{transform:translateX(400%)}}h2{font-size:18px;margin-top:0}small{color:#7b8e9a}</style>
-<main><header><div><h1>代理配置助手</h1><p>集中配置 · 清晰反馈 · 随时恢复</p></div><span class="badge">Windows · 5.0 预览</span></header><div class="card"><h2>代理连接</h2><small id="system">窗口已就绪，正在读取系统配置…</small><input id="proxy" placeholder="http://127.0.0.1:7891"><div><button id="detect">重新检测</button><button id="test">测试连接</button><button class="primary" id="apply">应用用户配置</button><button class="danger" id="clear">清除用户配置</button></div><div id="progress"></div><div class="notice" id="message" role="status">启动界面不等待网络；每次系统操作最多等待 25 秒。</div></div><div class="card"><header><h2>当前代理变量</h2><button id="refresh">刷新</button></header><table><thead><tr><th>变量</th><th>当前用户</th><th>系统级（只读）</th></tr></thead><tbody id="values"></tbody></table><p><small>本预览版仅修改用户范围，避免默认影响其他用户。已有系统级变量会显示，清除用户配置不会删除系统级变量。已运行程序需要重启。</small></p><button id="startup-on">启用登录恢复</button><button id="startup-off">取消登录恢复</button><small id="startup"></small></div></main>
-<script>
-const $=id=>document.getElementById(id);let busy=false;function render(data){$('system').textContent='系统代理：'+(data.enabled?data.system:'未启用');$('startup').textContent=data.startup?'登录恢复已启用':'登录恢复未启用';$('values').replaceChildren();for(const v of data.values){const row=document.createElement('tr');for(const text of [v.name,v.user||'未设置',v.machine||'未设置']){const td=document.createElement('td');td.textContent=text;row.append(td)}$('values').append(row)}}function detect(data){let p=data.system||'';const match=p.match(/(?:^|;)http=([^;]+)/);if(match)p=match[1];if(p&&!p.includes('='))$('proxy').value=p.startsWith('http://')?p:'http://'+p;else if(data.values[0].user)$('proxy').value=data.values[0].user}
-async function run(action,initial=false){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);$('progress').style.display='block';$('message').textContent='正在'+({status:'读取配置',test:'验证连接',apply:'应用配置',clear:'清除配置'}[action]||'更新登录设置')+'…';try{const data=await window.proxyHelper.run(action,$('proxy').value);render(data);if(initial)detect(data);$('message').textContent=action==='status'?'已读取实际配置。检测不会修改任何变量。':action==='test'?'HTTPS 代理连接成功。':data.message}catch(e){$('message').textContent='操作失败：'+e.message+'。可以重试，不会一直等待。'}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);$('progress').style.display='none'}}
-for(const id of ['test','apply','startup-on','startup-off'])$(id).onclick=()=>run(id);$('clear').onclick=()=>{if(confirm('备份并清除当前用户代理配置？系统级代理保持不变。'))run('clear')};$('detect').onclick=()=>run('status',true);$('refresh').onclick=()=>run('status');run('status',true);
-</script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:">
+  <title>代理配置助手 v5.1</title>
+  <style>
+    :root {
+      --bg-app: #f4f7f9;
+      --bg-sidebar: #eef2f6;
+      --bg-card: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --text-faint: #94a3b8;
+      --border: #e2e8f0;
+      --accent: #0d8a94;
+      --accent-hover: #0a7079;
+      --accent-soft: rgba(13, 138, 148, 0.12);
+      --emerald: #109e6c;
+      --emerald-soft: rgba(16, 158, 108, 0.13);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.13);
+      --rose: #dc2646;
+      --rose-soft: rgba(220, 38, 70, 0.11);
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="dark"] {
+      --bg-app: #0f172a;
+      --bg-sidebar: #0b1120;
+      --bg-card: #1e293b;
+      --bg-subtle: #162032;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-faint: #64748b;
+      --border: #334155;
+      --accent: #14b8a6;
+      --accent-hover: #0d9488;
+      --accent-soft: rgba(20, 184, 166, 0.16);
+      --emerald: #34d399;
+      --emerald-soft: rgba(52, 211, 153, 0.16);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.16);
+      --rose: #fb7185;
+      --rose-soft: rgba(251, 113, 133, 0.16);
+      --shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text-main);
+      font: 13.5px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      user-select: none;
+      overflow: hidden;
+    }
+    code, pre, .mono {
+      font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+      user-select: text;
+    }
+    .layout {
+      display: flex;
+      height: 100vh;
+      width: 100vw;
+    }
+    /* 左侧边栏 */
+    .sidebar {
+      width: 224px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 16px 12px 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 2px 6px 16px;
+    }
+    .brand-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #0d8a94, #144d75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      box-shadow: 0 4px 10px rgba(13, 138, 148, 0.28);
+      flex-shrink: 0;
+    }
+    .brand-title { font-size: 15px; font-weight: 700; line-height: 1.25; }
+    .brand-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .nav-section {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-faint);
+      padding: 0 10px 6px;
+      letter-spacing: 0.03em;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--text-main);
+      padding: 9px 12px;
+      margin-bottom: 4px;
+      border-radius: 9px;
+      font: inherit;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.14s, color 0.14s;
+    }
+    .nav-item:hover:not(.active):not(:disabled) { background: var(--accent-soft); }
+    .nav-item.active {
+      background: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    .nav-item svg { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.9; }
+    .nav-count {
+      margin-left: auto;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 99px;
+      background: rgba(100, 116, 139, 0.16);
+      color: var(--text-muted);
+    }
+    .nav-item.active .nav-count {
+      background: rgba(255, 255, 255, 0.24);
+      color: #fff;
+    }
+    .sidebar-spacer { flex: 1; }
+    .sidebar-status {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 12px;
+      box-shadow: var(--shadow);
+    }
+    .status-row { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); flex-shrink: 0; }
+    .dot.ok { background: var(--emerald); }
+    .dot.warn { background: var(--amber); }
+    .dot.err { background: var(--rose); }
+    .sidebar-proxy {
+      margin-top: 4px;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 主内容区 */
+    .workspace {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px;
+      background: var(--bg-card);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .topbar p { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; }
+
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 24px;
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* 卡片与指标 */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .metric-card, .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+    }
+    .metric-card { padding: 14px 16px; }
+    .metric-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    .metric-val {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 7px 0 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .metric-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .card { padding: 18px 20px; margin-bottom: 16px; }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      gap: 12px;
+    }
+    .card-title { font-size: 14px; font-weight: 700; margin: 0; }
+    .card-desc { font-size: 12px; color: var(--text-muted); margin: 3px 0 0; }
+
+    /* 表单与按钮 */
+    .input-row { display: flex; gap: 8px; align-items: center; }
+    input[type="text"] {
+      flex: 1;
+      padding: 10px 13px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input[type="text"]:focus { border-color: var(--accent); background: var(--bg-card); }
+    button.btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.13s;
+    }
+    button.btn:hover:not(:disabled) { background: var(--bg-subtle); border-color: var(--accent); }
+    button.btn.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    button.btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button.btn.danger {
+      background: var(--rose-soft);
+      color: var(--rose);
+      border-color: rgba(220, 38, 70, 0.3);
+    }
+    button.btn.danger:hover:not(:disabled) { background: rgba(220, 38, 70, 0.2); }
+    button.btn.sm { padding: 4px 10px; font-size: 11.5px; border-radius: 6px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      border-radius: 99px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .chip.selected, .chip:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .pill {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .pill.ok { background: var(--emerald-soft); color: var(--emerald); }
+    .pill.warn { background: var(--amber-soft); color: var(--amber); }
+    .pill.err { background: var(--rose-soft); color: var(--rose); }
+    .pill.accent { background: var(--accent-soft); color: var(--accent); }
+    .pill.muted { background: var(--bg-subtle); color: var(--text-muted); }
+
+    .options-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      margin: 14px 0;
+      padding: 11px 0;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    label.check {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .actions-bar { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+    .spacer { flex: 1; }
+
+    /* 表格与列表 */
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td {
+      text-align: left;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      word-break: break-all;
+    }
+    th {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--bg-subtle);
+    }
+    tr:last-child td { border-bottom: 0; }
+    .cmd-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .cmd-code {
+      flex: 1;
+      padding: 8px 11px;
+      border-radius: 7px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      white-space: nowrap;
+      overflow-x: auto;
+    }
+    .stage-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 0;
+      font-size: 12.5px;
+      border-bottom: 1px dashed var(--border);
+    }
+    .stage-row:last-child { border-bottom: 0; }
+    .info-banner {
+      padding: 13px 16px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      font-size: 12px;
+      color: var(--text-main);
+      line-height: 1.65;
+    }
+    .scroll-box {
+      max-height: 210px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-subtle);
+    }
+    .log-item {
+      padding: 6px 10px;
+      font-size: 11.5px;
+      border-bottom: 1px solid var(--border);
+      user-select: text;
+    }
+    .log-item:last-child { border-bottom: 0; }
+    pre.preview-box {
+      margin: 10px 0 0;
+      padding: 10px 12px;
+      max-height: 140px;
+      overflow: auto;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 11.5px;
+    }
+
+    /* 底部状态条 */
+    .footer {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 22px;
+      background: var(--bg-card);
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    #progress-bar {
+      position: absolute;
+      top: -2px;
+      left: 0;
+      right: 0;
+      height: 2.5px;
+      overflow: hidden;
+      display: none;
+      background: var(--accent-soft);
+    }
+    #progress-bar::after {
+      content: "";
+      display: block;
+      width: 32%;
+      height: 100%;
+      background: var(--accent);
+      animation: slide 1s infinite linear;
+    }
+    @keyframes slide {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(350%); }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">代理配置助手</div>
+          <div class="brand-sub" id="platform-badge">Desktop · v5.1.0</div>
+        </div>
+      </div>
+
+      <div class="nav-section">功能模块</div>
+      <button class="nav-item active" data-tab="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span>概览与连接</span>
+      </button>
+      <button class="nav-item" data-tab="config">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <span>配置对照</span>
+      </button>
+      <button class="nav-item" data-tab="launchers">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+        <span>应用入口</span>
+      </button>
+      <button class="nav-item" data-tab="history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+        <span>历史与备份</span>
+        <span class="nav-count" id="backup-count">0</span>
+      </button>
+      <button class="nav-item" data-tab="startup">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+        <span>启动项管理</span>
+      </button>
+
+      <div class="sidebar-spacer"></div>
+      <div class="sidebar-status">
+        <div class="status-row">
+          <span class="dot" id="side-dot"></span>
+          <span id="side-status">正在读取配置…</span>
+        </div>
+        <div class="sidebar-proxy mono" id="side-proxy">--</div>
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="workspace">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">概览与连接</h1>
+          <p id="page-desc">自动发现本地活跃代理端口、执行三阶段连通诊断并一键同步到系统环境与 Codex</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn" id="btn-theme" title="切换浅色/深色外观">外观切换</button>
+          <button class="btn" id="btn-refresh">刷新状态</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- Tab 1: 概览 -->
+        <section class="tab-pane active" id="tab-overview">
+          <div class="metrics">
+            <div class="metric-card">
+              <div class="metric-head"><span>系统网络代理</span><span class="dot" id="m1-dot"></span></div>
+              <div class="metric-val mono" id="m1-val">读取中…</div>
+              <div class="metric-sub" id="m1-sub">读取操作系统网络代理开关</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-head"><span>多源配置一致性</span><span class="dot" id="m2-dot"></span></div>
+              <div class="metric-val" id="m2-val">核对中…</div>
+              <div class="metric-sub" id="m2-sub">对照用户环境与 Codex .env</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-head"><span>当前生效环境 & 自恢复</span><span class="dot" id="m3-dot"></span></div>
+              <div class="metric-val mono" id="m3-val">未注入</div>
+              <div class="metric-sub" id="m3-sub">登录自动恢复：未启用</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">HTTP 代理服务地址</h2>
+                <p class="card-desc">检测和测试均不会修改现有配置；可直接输入 <code>127.0.0.1:7890</code> 自动补全协议</p>
+              </div>
+              <span class="pill accent">支持端口自动探测</span>
+            </div>
+
+            <div class="input-row">
+              <input type="text" class="mono" id="proxy-input" placeholder="http://127.0.0.1:7890">
+              <button class="btn" id="btn-detect">重新检测</button>
+              <button class="btn" id="btn-test">三阶段测试</button>
+            </div>
+
+            <div id="candidates-wrap" style="display:none">
+              <div style="font-size:11.5px;color:var(--text-muted);margin-top:10px">检测到的候选代理端口（点击快速填入）：</div>
+              <div class="chips" id="candidates-list"></div>
+            </div>
+
+            <div class="options-bar">
+              <label class="check">
+                <input type="checkbox" id="opt-startup">
+                <span>登录后自动恢复代理环境</span>
+              </label>
+              <label class="check" id="wrap-opt-machine">
+                <input type="checkbox" id="opt-machine">
+                <span>同时写入系统级全局环境（需管理员 UAC 授权）</span>
+              </label>
+              <label class="check">
+                <input type="checkbox" id="opt-verify" checked>
+                <span>应用前先验证连接（推荐）</span>
+              </label>
+            </div>
+
+            <div class="actions-bar">
+              <button class="btn primary" id="btn-apply">应用当前配置</button>
+              <button class="btn" id="btn-auto-apply">一键检测并应用</button>
+              <span class="spacer"></span>
+              <button class="btn danger" id="btn-clear">备份并清除代理</button>
+            </div>
+          </div>
+
+          <div class="card" id="diag-card" style="display:none">
+            <div class="card-head">
+              <h2 class="card-title" id="diag-title">分阶段连接诊断结果</h2>
+              <span class="pill accent" id="diag-ms">0 ms</span>
+            </div>
+            <div id="diag-stages"></div>
+          </div>
+
+          <div class="info-banner">
+            <strong>生效说明：</strong>应用配置后会自动广播系统环境变量变更。<strong>已经运行的 ChatGPT、Codex 或终端不会自动热更新环境变量</strong>，请保存工作后完全退出并重新打开目标程序。若担心全局环境变量影响 ToDesk 等远控工具，可前往左侧【应用入口】使用独立代理快捷方式。
+          </div>
+        </section>
+
+        <!-- Tab 2: 配置对照 -->
+        <section class="tab-pane" id="tab-config">
+          <div class="card" style="padding:0;overflow:hidden">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:22%">代理变量</th>
+                  <th style="width:24%">当前用户环境</th>
+                  <th style="width:24%">系统级环境</th>
+                  <th style="width:20%">Codex .env</th>
+                  <th style="width:10%">状态</th>
+                </tr>
+              </thead>
+              <tbody id="config-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="actions-bar" style="margin-bottom:16px">
+            <button class="btn" id="btn-copy-report">复制脱敏诊断报告</button>
+            <button class="btn" id="btn-open-env">打开 .env 所在目录</button>
+            <span class="spacer"></span>
+            <button class="btn danger" id="btn-clear-2">清除代理配置</button>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">终端命令行与 Git 快捷代理命令</h2>
+            <p class="card-desc">已打开的终端窗口或独立 Git 配置不会自动继承新环境变量，可一键复制以下命令粘贴执行：</p>
+            <div class="cmd-box">
+              <div class="cmd-code mono" id="cmd-shell"></div>
+              <button class="btn" id="btn-copy-shell">复制终端命令</button>
+            </div>
+            <div class="cmd-box">
+              <div class="cmd-code mono" id="cmd-git"></div>
+              <button class="btn" id="btn-copy-git">复制 Git 命令</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 3: 应用入口 -->
+        <section class="tab-pane" id="tab-launchers">
+          <div class="card" id="win-chatgpt-card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">ChatGPT 独立绿色代理入口（Windows 专属）</h2>
+                <p class="card-desc">无需开启系统全局环境变量，在启动子进程时单次注入上方填写的代理地址（启动前请先退出已运行的 ChatGPT）</p>
+              </div>
+              <span class="pill ok">免全局污染</span>
+            </div>
+            <div class="actions-bar">
+              <button class="btn primary" id="btn-launch-chatgpt">带代理直接启动 ChatGPT</button>
+              <button class="btn" id="btn-green-shortcut">在桌面创建绿色 ChatGPT 快捷方式</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">自定义应用代理 / 直连快捷入口生成器</h2>
+                <p class="card-desc">勾选应用将生成【-代理】启动快捷方式；取消勾选则生成强制清空代理变量的【-直连】快捷方式（如 ToDesk）</p>
+              </div>
+              <button class="btn" id="btn-add-app">添加应用程序…</button>
+            </div>
+
+            <div id="apps-list" class="scroll-box" style="margin-bottom:12px;padding:6px"></div>
+
+            <div class="actions-bar">
+              <button class="btn sm" id="btn-apps-all">全选</button>
+              <button class="btn sm" id="btn-apps-invert">反选 / 排除</button>
+              <span class="spacer"></span>
+              <button class="btn" id="btn-open-launchers">打开快捷入口目录</button>
+              <button class="btn primary" id="btn-build-launchers">生成应用快捷入口</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 4: 历史与备份 -->
+        <section class="tab-pane" id="tab-history">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">自动备份管理（按时间最新排序）</h2>
+                <p class="card-desc">每次写入或清除前自动创建快照；支持在线预览、一键回滚恢复及批量删除清理</p>
+              </div>
+              <div class="actions-bar">
+                <button class="btn sm" id="btn-bk-all">全选</button>
+                <button class="btn sm" id="btn-bk-none">取消全选</button>
+                <button class="btn sm danger" id="btn-bk-del">删除勾选备份</button>
+              </div>
+            </div>
+
+            <div class="scroll-box">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:42px">选</th>
+                    <th style="width:155px">创建时间</th>
+                    <th style="width:145px">备份类型</th>
+                    <th style="width:90px">大小</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="backups-tbody"></tbody>
+              </table>
+            </div>
+
+            <div id="preview-wrap" style="display:none">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
+                <strong style="font-size:12px" id="preview-title">备份内容预览</strong>
+                <button class="btn sm" id="btn-close-preview">关闭预览</button>
+              </div>
+              <pre class="preview-box mono" id="preview-body"></pre>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title">操作历史审计日志（最新置顶）</h2>
+              <div class="actions-bar">
+                <button class="btn sm" id="btn-open-logdir">打开日志目录</button>
+                <button class="btn sm" id="btn-clear-history">清空历史记录</button>
+              </div>
+            </div>
+            <div class="scroll-box mono" id="history-box"></div>
+          </div>
+        </section>
+
+        <!-- Tab 5: 启动项管理 -->
+        <section class="tab-pane" id="tab-startup">
+          <div class="metrics" style="grid-template-columns: repeat(2, 1fr)">
+            <div class="metric-card">
+              <div class="metric-head"><span>登录代理环境自动恢复</span><span class="dot" id="st1-dot"></span></div>
+              <div class="metric-val" id="st1-val">未启用</div>
+              <div class="metric-sub mono" id="st1-sub">恢复脚本未安装</div>
+            </div>
+            <div class="metric-card" id="app-autostart-metric">
+              <div class="metric-head"><span>登录后自动打开助手界面</span><span class="dot" id="st2-dot"></span></div>
+              <div class="metric-val" id="st2-val">未启用</div>
+              <div class="metric-sub">仅控制登录后是否弹出本窗口</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">管理登录自恢复与自启动</h2>
+            <p class="card-desc">启用“登录代理环境自动恢复”后，每次登录系统会自动运行隐藏恢复脚本刷新代理变量；移除启动项不会删除当前已生效的代理配置。</p>
+            <div class="actions-bar" style="margin-top:14px">
+              <button class="btn primary" id="btn-startup-on">安装 / 更新登录环境恢复项</button>
+              <button class="btn danger" id="btn-startup-off">移除登录环境恢复项</button>
+              <button class="btn" id="btn-open-startup">查看启动脚本目录</button>
+            </div>
+
+            <div id="win-app-autostart-box" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+              <label class="check">
+                <input type="checkbox" id="chk-app-autostart">
+                <span>登录 Windows 后自动打开代理配置助手主窗口（与后台环境恢复相互独立）</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title">托管配置文件路径</h2>
+            <pre class="preview-box mono" id="managed-paths" style="max-height:none"></pre>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div id="progress-bar"></div>
+        <span class="dot ok" id="footer-dot"></span>
+        <span id="footer-msg" role="status">正在初始化并读取当前代理环境…</span>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const TAB_META = {
+      overview: ['概览与连接', '自动发现本地活跃代理端口、执行三阶段连通诊断并一键同步到系统环境与 Codex'],
+      config: ['配置对照', '逐项核对当前用户环境、系统全局环境与 ~/.codex/.env，支持一键复制终端与 Git 命令'],
+      launchers: ['应用入口', '使用绿色单次注入方式启动 ChatGPT 或生成按应用隔离的代理/直连快捷方式'],
+      history: ['历史与备份', '按时间倒序查看备份文件，支持在线预览、一键恢复回滚与批量清理'],
+      startup: ['启动项管理', '管理登录代理环境自动恢复脚本与助手开机自启动']
+    };
+
+    let state = null;
+    let busy = false;
+    let managedApps = [];
+    let selectedBackups = new Set();
+
+    // 主题切换
+    const savedTheme = localStorage.getItem('ph-theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    $('btn-theme').onclick = () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('ph-theme', next);
+    };
+
+    // 侧栏导航切换
+    document.querySelectorAll('.nav-item').forEach((btn) => {
+      btn.onclick = () => {
+        if (busy) return;
+        document.querySelectorAll('.nav-item').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        $('tab-' + tab).classList.add('active');
+        $('page-title').textContent = TAB_META[tab][0];
+        $('page-desc').textContent = TAB_META[tab][1];
+        updateCommandSnippets();
+      };
+    });
+
+    function normalizeInput(raw) {
+      let s = String(raw || '').trim().replace(/\/+$/, '');
+      if (!s) return '';
+      if (!s.includes('://')) s = 'http://' + s;
+      return s;
+    }
+
+    function setFooter(msg, tone = 'ok') {
+      $('footer-msg').textContent = msg;
+      $('footer-dot').className = 'dot ' + tone;
+    }
+
+    function setBusy(flag, workingMsg) {
+      busy = flag;
+      document.querySelectorAll('button, input').forEach((el) => {
+        if (el.id !== 'btn-theme') el.disabled = flag;
+      });
+      $('progress-bar').style.display = flag ? 'block' : 'none';
+      if (flag && workingMsg) setFooter(workingMsg, 'warn');
+    }
+
+    function updateCommandSnippets() {
+      const p = normalizeInput($('proxy-input').value) || (state && state.system) || 'http://127.0.0.1:7890';
+      const isWin = !state || state.platform === 'win32';
+      $('cmd-shell').textContent = isWin
+        ? `$env:HTTP_PROXY="${p}"; $env:HTTPS_PROXY="${p}"; $env:ALL_PROXY="${p}"; $env:NO_PROXY="localhost,127.0.0.1,::1"`
+        : `export HTTP_PROXY='${p}' HTTPS_PROXY='${p}' ALL_PROXY='${p}' NO_PROXY='localhost,127.0.0.1,::1'`;
+      $('cmd-git').textContent = `git config --global http.proxy "${p}" && git config --global https.proxy "${p}"`;
+    }
+
+    function renderApps() {
+      const box = $('apps-list');
+      box.replaceChildren();
+      if (!managedApps.length) {
+        const empty = document.createElement('div');
+        empty.style.padding = '18px';
+        empty.style.color = 'var(--text-muted)';
+        empty.style.textAlign = 'center';
+        empty.textContent = '暂无自定义应用，点击右上角“添加应用程序…”选择 EXE 或 .app（如 ChatGPT、Codex、ToDesk）。';
+        box.append(empty);
+        return;
+      }
+      managedApps.forEach((app, idx) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:7px 10px;border-bottom:1px solid var(--border)';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = Boolean(app.selected);
+        chk.onchange = () => { managedApps[idx].selected = chk.checked; renderApps(); };
+        const info = document.createElement('div');
+        info.style.cssText = 'flex:1;min-width:0';
+        const name = app.path.split(/[\\/]/).pop();
+        info.innerHTML = `<div style="font-weight:600;font-size:12.5px"></div><div class="mono" style="font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>`;
+        info.children[0].textContent = name;
+        info.children[1].textContent = app.path;
+        const badge = document.createElement('span');
+        badge.className = 'pill ' + (app.selected ? 'accent' : 'muted');
+        badge.textContent = app.selected ? '注入代理' : '强制直连';
+        const del = document.createElement('button');
+        del.className = 'btn sm';
+        del.textContent = '移除';
+        del.onclick = () => { managedApps.splice(idx, 1); renderApps(); };
+        row.append(chk, info, badge, del);
+        box.append(row);
+      });
+    }
+
+    function render(data, autoFillInput = false) {
+      state = data;
+      const isWin = data.platform === 'win32';
+      $('platform-badge').textContent = (isWin ? 'Windows' : 'macOS') + ' · v5.1.0';
+      $('wrap-opt-machine').style.display = isWin ? 'inline-flex' : 'none';
+      $('win-chatgpt-card').style.display = isWin ? 'block' : 'none';
+      $('win-app-autostart-box').style.display = isWin ? 'block' : 'none';
+      $('app-autostart-metric').style.display = isWin ? 'block' : 'none';
+
+      // 计算一致性
+      const vals = data.values || [];
+      const userHttp = vals.find((v) => v.name === 'HTTP_PROXY')?.user || '';
+      const allCleared = vals.every((v) => !v.user && !v.env);
+      const allSynced = !allCleared && vals.every((v) => Boolean(v.user) && v.user === v.env);
+
+      // 侧栏与顶部 3 指标卡
+      $('m1-val').textContent = data.enabled && data.system ? data.system : '未启用';
+      $('m1-dot').className = 'dot ' + (data.enabled ? 'ok' : '');
+      $('m1-sub').textContent = data.enabled ? '系统代理开关已开启' : '可在代理客户端开启“系统代理”';
+
+      $('m2-val').textContent = allSynced ? '已同步一致' : (allCleared ? '未注入（干净）' : '存在差异');
+      $('m2-dot').className = 'dot ' + (allSynced ? 'ok' : (allCleared ? '' : 'warn'));
+      $('m2-sub').textContent = allSynced ? '用户环境与 Codex .env 完全一致' : '点击“应用当前配置”可一键对齐';
+
+      $('m3-val').textContent = userHttp || '未注入代理';
+      $('m3-dot').className = 'dot ' + (userHttp ? 'ok' : '');
+      $('m3-sub').textContent = '登录自动恢复：' + (data.startup ? '已启用' : '未启用');
+
+      $('side-dot').className = 'dot ' + (allSynced ? 'ok' : (allCleared ? '' : 'warn'));
+      $('side-status').textContent = allSynced ? '代理环境已同步' : (allCleared ? '当前未注入代理' : '配置存在差异');
+      $('side-proxy').textContent = userHttp || '直连模式';
+
+      $('opt-startup').checked = Boolean(data.startup);
+      $('chk-app-autostart').checked = Boolean(data.appAutostart);
+
+      // 候选端口标签
+      const cands = data.candidates || [];
+      const cWrap = $('candidates-wrap');
+      const cList = $('candidates-list');
+      cList.replaceChildren();
+      if (cands.length) {
+        cWrap.style.display = 'block';
+        cands.forEach((c) => {
+          const chip = document.createElement('button');
+          chip.className = 'chip mono' + ($('proxy-input').value === c.url ? ' selected' : '');
+          const dot = document.createElement('span');
+          dot.className = 'dot ' + (c.reachable ? 'ok' : 'warn');
+          const txt = document.createElement('span');
+          txt.textContent = `${c.url.replace(/^http:\/\//, '')} · ${c.source}`;
+          chip.append(dot, txt);
+          chip.onclick = () => {
+            $('proxy-input').value = c.url;
+            updateCommandSnippets();
+          };
+          cList.append(chip);
+        });
+      } else {
+        cWrap.style.display = 'none';
+      }
+
+      if (autoFillInput) {
+        const best = cands.find((c) => c.reachable)?.url || cands[0]?.url || data.system || userHttp || '';
+        if (best) $('proxy-input').value = best;
+      }
+
+      // 分阶段诊断结果展示
+      if (data.diagnostic && Array.isArray(data.diagnostic.stages)) {
+        $('diag-card').style.display = 'block';
+        $('diag-title').textContent = data.diagnostic.ok ? '分阶段连接诊断：通过' : '分阶段连接诊断：未通过';
+        $('diag-ms').textContent = `总耗时 ${data.diagnostic.totalMs} ms`;
+        $('diag-ms').className = 'pill ' + (data.diagnostic.ok ? 'ok' : 'err');
+        const sBox = $('diag-stages');
+        sBox.replaceChildren();
+        data.diagnostic.stages.forEach((st) => {
+          const r = document.createElement('div');
+          r.className = 'stage-row';
+          const badge = document.createElement('span');
+          badge.className = 'pill ' + (st.passed ? 'ok' : 'err');
+          badge.textContent = st.passed ? '通过' : '失败';
+          const name = document.createElement('strong');
+          name.style.minWidth = '190px';
+          name.textContent = st.name;
+          const detail = document.createElement('span');
+          detail.style.cssText = 'flex:1;color:var(--text-muted)';
+          detail.textContent = st.detail;
+          r.append(badge, name, detail);
+          if (st.latencyMs != null) {
+            const ms = document.createElement('span');
+            ms.className = 'mono';
+            ms.style.color = 'var(--text-muted)';
+            ms.textContent = `${st.latencyMs} ms`;
+            r.append(ms);
+          }
+          sBox.append(r);
+        });
+      }
+
+      // 配置对照表
+      const tbody = $('config-tbody');
+      tbody.replaceChildren();
+      vals.forEach((v) => {
+        const tr = document.createElement('tr');
+        const same = Boolean(v.user) && v.user === v.env && (!v.machine || v.machine === v.user);
+        const empty = !v.user && !v.machine && !v.env;
+        [v.name, v.user || '未设置', isWin ? (v.machine || '未设置') : 'N/A', v.env || '未设置'].forEach((t, i) => {
+          const td = document.createElement('td');
+          td.className = 'mono';
+          if (i === 0) td.style.fontWeight = '600';
+          if (t === '未设置' || t === 'N/A') td.style.color = 'var(--text-faint)';
+          td.textContent = t;
+          tr.append(td);
+        });
+        const tdSt = document.createElement('td');
+        const pill = document.createElement('span');
+        pill.className = 'pill ' + (same ? 'ok' : (empty ? 'muted' : 'warn'));
+        pill.textContent = same ? '一致' : (empty ? '未设置' : '差异');
+        tdSt.append(pill);
+        tr.append(tdSt);
+        tbody.append(tr);
+      });
+
+      // 应用列表
+      if (Array.isArray(data.apps) && (!managedApps.length || data.apps.length)) {
+        managedApps = data.apps.map((a) => ({ path: a.path || a.Path, selected: Boolean(a.selected ?? a.Selected) }));
+      }
+      renderApps();
+
+      // 备份与历史
+      const backups = data.backups || [];
+      $('backup-count').textContent = String(backups.length);
+      const validSet = new Set(backups.map((b) => b.path));
+      selectedBackups = new Set([...selectedBackups].filter((p) => validSet.has(p)));
+
+      const bkBody = $('backups-tbody');
+      bkBody.replaceChildren();
+      if (!backups.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 5;
+        td.style.cssText = 'text-align:center;color:var(--text-muted);padding:18px';
+        td.textContent = '暂无备份文件。修改或清除配置时将自动生成备份。';
+        tr.append(td);
+        bkBody.append(tr);
+      } else {
+        backups.forEach((b) => {
+          const tr = document.createElement('tr');
+          const tdChk = document.createElement('td');
+          const chk = document.createElement('input');
+          chk.type = 'checkbox';
+          chk.checked = selectedBackups.has(b.path);
+          chk.onchange = () => {
+            if (chk.checked) selectedBackups.add(b.path);
+            else selectedBackups.delete(b.path);
+          };
+          tdChk.append(chk);
+
+          const tdDate = document.createElement('td');
+          tdDate.className = 'mono';
+          tdDate.textContent = b.date;
+
+          const tdKind = document.createElement('td');
+          const kp = document.createElement('span');
+          kp.className = 'pill accent';
+          kp.textContent = b.kind;
+          tdKind.append(kp);
+
+          const tdSize = document.createElement('td');
+          tdSize.className = 'mono';
+          tdSize.textContent = `${b.size} B`;
+
+          const tdAct = document.createElement('td');
+          const btnPrev = document.createElement('button');
+          btnPrev.className = 'btn sm';
+          btnPrev.style.marginRight = '6px';
+          btnPrev.textContent = '预览';
+          btnPrev.onclick = () => invoke('preview-backup', '', { path: b.path }, false, b.name);
+
+          const btnRest = document.createElement('button');
+          btnRest.className = 'btn sm';
+          btnRest.textContent = '恢复此备份';
+          btnRest.onclick = () => {
+            if (confirm(`确认恢复此【${b.kind}】备份？恢复前会自动备份当前配置。`)) {
+              invoke('restore-backup', '', { path: b.path });
+            }
+          };
+          tdAct.append(btnPrev, btnRest);
+          tr.append(tdChk, tdDate, tdKind, tdSize, tdAct);
+          bkBody.append(tr);
+        });
+      }
+
+      if (data.preview != null) {
+        $('preview-wrap').style.display = 'block';
+        $('preview-body').textContent = data.preview || '（空文件）';
+      }
+
+      const hBox = $('history-box');
+      hBox.replaceChildren();
+      const hist = data.history || [];
+      if (!hist.length) {
+        const d = document.createElement('div');
+        d.className = 'log-item';
+        d.style.color = 'var(--text-muted)';
+        d.textContent = '暂无历史操作记录。';
+        hBox.append(d);
+      } else {
+        hist.forEach((line) => {
+          const d = document.createElement('div');
+          d.className = 'log-item';
+          d.textContent = line;
+          hBox.append(d);
+        });
+      }
+
+      // 启动项状态
+      $('st1-val').textContent = data.startup ? '已安装启用' : '未安装';
+      $('st1-dot').className = 'dot ' + (data.startup ? 'ok' : '');
+      $('st1-sub').textContent = data.startupProxy ? `恢复地址：${data.startupProxy}` : (data.startup ? '登录时自动执行恢复脚本' : '当前未配置登录自动恢复');
+
+      $('st2-val').textContent = data.appAutostart ? '已开启' : '未开启';
+      $('st2-dot').className = 'dot ' + (data.appAutostart ? 'ok' : '');
+
+      if (data.paths) {
+        $('managed-paths').textContent =
+          `Codex 配置：${data.paths.envFile}\n` +
+          `运行数据目录：${data.paths.dataDir}\n` +
+          `登录恢复脚本：${data.paths.startupScript}\n` +
+          `应用快捷入口：${data.paths.launchersDir}`;
+      }
+
+      updateCommandSnippets();
+    }
+
+    async function invoke(action, proxyOverride = null, payload = null, autoFill = false, previewName = '') {
+      if (busy) return;
+      const rawProxy = proxyOverride !== null ? proxyOverride : $('proxy-input').value;
+      const normProxy = normalizeInput(rawProxy);
+      if (rawProxy && normProxy && proxyOverride === null) $('proxy-input').value = normProxy;
+
+      const labels = {
+        status: '正在读取系统代理与配置状态…',
+        detect: '正在扫描本地活跃代理端口…',
+        test: '正在执行三阶段代理连接诊断…',
+        apply: '正在写入并同步代理配置…',
+        clear: '正在安全备份并清除代理配置…',
+        'restore-backup': '正在回滚恢复备份文件…',
+        'delete-backups': '正在批量清理选中备份…'
+      };
+      setBusy(true, labels[action] || '正在执行系统操作…');
+      try {
+        const res = await window.proxyHelper.run(action, normProxy, payload);
+        if (previewName) $('preview-title').textContent = '备份内容预览：' + previewName;
+        render(res, autoFill);
+        const failedTest = action === 'test' && res.diagnostic && !res.diagnostic.ok;
+        setFooter(res.message || '操作完成。', failedTest ? 'err' : 'ok');
+      } catch (e) {
+        setFooter('操作未完成：' + e.message, 'err');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    // 事件绑定
+    $('proxy-input').oninput = updateCommandSnippets;
+    $('btn-refresh').onclick = () => invoke('status');
+    $('btn-detect').onclick = () => invoke('detect', '', null, true);
+    $('btn-test').onclick = () => invoke('test');
+    $('btn-apply').onclick = () => invoke('apply', null, {
+      enableStartup: $('opt-startup').checked,
+      includeMachine: $('opt-machine').checked,
+      verifyFirst: $('opt-verify').checked
+    });
+    $('btn-auto-apply').onclick = async () => {
+      await invoke('detect', '', null, true);
+      if ($('proxy-input').value) {
+        await invoke('apply', null, {
+          enableStartup: $('opt-startup').checked,
+          includeMachine: $('opt-machine').checked,
+          verifyFirst: $('opt-verify').checked
+        });
+      }
+    };
+
+    const handleClear = () => {
+      const incMachine = state && state.platform === 'win32' && $('opt-machine').checked;
+      const tip = incMachine
+        ? '确认备份并清除【当前用户 + 系统全局】代理变量、Codex .env 代理项与登录恢复项？'
+        : '确认备份并清除【当前用户】代理变量、Codex .env 代理项与登录恢复项？（系统代理与 VPN 保持不变）';
+      if (confirm(tip)) invoke('clear', '', { includeMachine: incMachine });
+    };
+    $('btn-clear').onclick = handleClear;
+    $('btn-clear-2').onclick = handleClear;
+
+    $('btn-copy-report').onclick = () => {
+      if (!state) return;
+      const lines = [
+        `代理配置助手 Desktop v5.1.0 诊断摘要 (${state.platform})`,
+        `系统代理: ${state.enabled ? state.system : '未启用'}`,
+        `登录恢复: ${state.startup ? '已启用' : '未启用'}`,
+        ...state.values.map((v) => `${v.name} => 用户:${v.user || '未设置'} | 系统:${v.machine || '未设置'} | .env:${v.env || '未设置'}`)
+      ];
+      navigator.clipboard.writeText(lines.join('\n'));
+      setFooter('已复制脱敏诊断摘要到剪贴板。', 'ok');
+    };
+    $('btn-open-env').onclick = () => state?.paths && window.proxyHelper.openPath(state.paths.envFile);
+    $('btn-copy-shell').onclick = () => {
+      navigator.clipboard.writeText($('cmd-shell').textContent);
+      setFooter('已复制终端代理环境变量命令。', 'ok');
+    };
+    $('btn-copy-git').onclick = () => {
+      navigator.clipboard.writeText($('cmd-git').textContent);
+      setFooter('已复制 Git HTTP/HTTPS 代理配置命令。', 'ok');
+    };
+
+    // 应用入口
+    $('btn-launch-chatgpt').onclick = () => invoke('launch-chatgpt');
+    $('btn-green-shortcut').onclick = () => invoke('create-chatgpt-shortcut');
+    $('btn-add-app').onclick = async () => {
+      const picked = await window.proxyHelper.pickApp();
+      picked.forEach((p) => {
+        if (!managedApps.some((a) => a.path === p)) managedApps.push({ path: p, selected: true });
+      });
+      renderApps();
+    };
+    $('btn-apps-all').onclick = () => { managedApps.forEach((a) => (a.selected = true)); renderApps(); };
+    $('btn-apps-invert').onclick = () => { managedApps.forEach((a) => (a.selected = !a.selected)); renderApps(); };
+    $('btn-open-launchers').onclick = () => state?.paths && window.proxyHelper.openPath(state.paths.launchersDir);
+    $('btn-build-launchers').onclick = () => invoke('build-launchers', null, { apps: managedApps });
+
+    // 备份与日志
+    $('btn-bk-all').onclick = () => {
+      (state?.backups || []).forEach((b) => selectedBackups.add(b.path));
+      render(state);
+    };
+    $('btn-bk-none').onclick = () => {
+      selectedBackups.clear();
+      render(state);
+    };
+    $('btn-bk-del').onclick = () => {
+      if (!selectedBackups.size) return setFooter('请先勾选要删除的备份文件。', 'warn');
+      if (confirm(`永久删除选中的 ${selectedBackups.size} 个备份文件？此操作不可撤销。`)) {
+        const paths = [...selectedBackups];
+        selectedBackups.clear();
+        $('preview-wrap').style.display = 'none';
+        invoke('delete-backups', '', { paths });
+      }
+    };
+    $('btn-close-preview').onclick = () => { $('preview-wrap').style.display = 'none'; };
+    $('btn-open-logdir').onclick = () => state?.paths && window.proxyHelper.openPath(state.paths.dataDir);
+    $('btn-clear-history').onclick = () => {
+      if (confirm('确认清空全部操作历史日志？')) invoke('clear-history');
+    };
+
+    // 启动项
+    $('btn-startup-on').onclick = () => invoke('startup-on');
+    $('btn-startup-off').onclick = () => {
+      if (confirm('移除登录代理环境自动恢复项？当前已生效的代理配置将保留。')) invoke('startup-off');
+    };
+    $('btn-open-startup').onclick = () => state?.paths && window.proxyHelper.openPath(state.paths.startupScript);
+    $('chk-app-autostart').onchange = (e) => {
+      invoke(e.target.checked ? 'app-autostart-on' : 'app-autostart-off');
+    };
+
+    // 启动首次加载
+    invoke('status', '', null, true);
+  </script>
+</body>
+</html>

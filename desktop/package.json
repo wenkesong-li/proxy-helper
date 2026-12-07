@@ -1,12 +1,13 @@
 {
   "name": "proxy-helper-desktop",
-  "version": "5.0.1",
-  "description": "Proxy Helper desktop",
+  "version": "5.1.0",
+  "description": "Proxy Helper cross-platform desktop client",
   "author": "Proxy Helper",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "build": "electron-builder --win zip --x64"
+    "build": "electron-builder --win zip --x64",
+    "build:mac": "electron-builder --mac zip"
   },
   "devDependencies": {
     "electron": "^39.0.0",
@@ -24,10 +25,18 @@
       "icon": "../Windows/ProxyHelper.ico",
       "signExecutable": false
     },
+    "mac": {
+      "target": "zip",
+      "icon": "../source/ProxyHelper.iconset"
+    },
     "extraResources": [
       {
         "from": "backend.ps1",
         "to": "backend.ps1"
+      },
+      {
+        "from": "../Windows/ChatGPT-Green.ico",
+        "to": "ChatGPT-Green.ico"
       }
     ]
   }

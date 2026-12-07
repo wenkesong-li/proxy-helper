@@ -1,8 +1,11 @@
-Electron 5.0 Windows 预览重构
-基于 Electron（MIT）与 electron-builder（MIT）。源码和依赖版本记录在 package.json。
-本版本：用户环境、Codex .env、连接测试、配置对照、登录恢复。
-尚未迁移：系统级写入、历史备份管理界面、ChatGPT 绿色快捷方式。旧版功能没有删除，仍保留在 Windows 目录。
-启动无需网络成功，后台操作 25 秒超时，网络测试 8 秒超时。默认不开 GPU 加速以减少驱动兼容问题。
-构建：cd desktop && npm install && npm run build
-运行：解压 ZIP 后启动 ProxyHelper.exe，不能只复制 EXE。
-Windows CI 会检查成品是否能启动并出现主窗口；这不等于已在用户 Win11 环境完成全部验证。
+Electron 5.1 跨平台完整桌面版（Windows & macOS）
+基于 Electron（MIT）与 electron-builder（MIT），源码与依赖记录在 package.json。
+完整功能：
+1. 概览与连接：智能探测系统代理与本地活跃代理端口、三阶段连接诊断（TCP / HTTP CONNECT / 外网 HTTPS / OpenAI 路由可达）、用户级与可选系统级（UAC）同步、WM_SETTINGCHANGE 实时环境广播。
+2. 配置对照：逐项对比当前用户环境、系统全局环境与 Codex ~/.codex/.env，支持一键复制终端与 Git 代理命令。
+3. 应用入口：Windows ChatGPT 独立代理启动、桌面绿色快捷方式、自定义应用代理/直连快捷方式生成。
+4. 历史与备份：按时间倒序展示备份快照，支持在线预览、一键回滚恢复、批量清理与历史审计日志管理。
+5. 启动项管理：登录代理环境自动恢复脚本与助手开机自启动管理，内置浅色/深色主题切换。
+
+构建 Windows 包：cd desktop && npm install && npm run build
+构建 macOS 包：cd desktop && npm install && npm run build:mac
